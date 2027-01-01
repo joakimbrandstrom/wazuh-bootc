@@ -27,5 +27,11 @@ assert set(re.findall(r"PublishPort=%s:(\d+):(\d+)/tcp", script)) == {("1517", "
 assert "getenforce" in script and "refusing to overwrite" in script
 assert "credentials-conf.sh" in script and "--force" not in script
 assert "vm.max_map_count = 262144" in (root / "sysctl/99-wazuh.conf").read_text()
-assert "systemctl enable wazuh-appliance.target" not in (root / "Containerfile").read_text()
+containerfile = (root / "Containerfile").read_text()
+assert "systemctl enable wazuh-appliance.target" not in containerfile
+assert "--proto '=https' --proto-redir '=https'" in containerfile
+assert re.findall(r"^USER\s+(.+)$", containerfile, re.M)[-1] == "65534:65534"
+workflow = (root / ".github/workflows/ci.yml").read_text()
+assert "--user 0:0 --entrypoint /bin/bash" in workflow
+assert "--entrypoint /usr/bin/id" in workflow
 print("Wazuh appliance static contract checks passed")

@@ -42,6 +42,14 @@ bash -n scripts/wazuh-appliance-init
 sudo podman build -t localhost/wazuh-bootc:dev -f Containerfile .
 ~~~
 
+The OCI image defaults to the unprivileged UID/GID 65534 when run directly as
+a container. The OCI `USER` setting does not change the installed bootc OS's
+systemd boot or its service users. For intentional privileged OCI operations
+(e.g. running a bootc installer in a container), explicitly select
+`--user 0:0` in addition to the documented installer options. CI explicitly
+selects root for the system-level Quadlet generator test and independently
+checks the default OCI UID and GID.
+
 CI builds the bootc OCI image locally and checks the actual Quadlet generator.
 It does not publish images, generate a QCOW2, or boot a VM yet. The future
 release pipeline should add a pinned bootc-image-builder, cloud-init validation,

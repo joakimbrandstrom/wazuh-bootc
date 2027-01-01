@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+umask 077
+
+usage() {
+  echo "Usage: sudo wazuh-appliance-init <local-IPv4> <public-to-agents DNS-name>"
+  echo "Initializes local PKI and credentials; does not start or enable services."
+}
+if [[ $# == 1 && $1 == --help ]]; then usage; exit 0; fi
+if [[ $# != 2 ]]; then usage >&2; exit 2; fi
+if [[ $(id -u) != 0 ]]; then echo "Run as root." >&2; exit 1; fi
+
+bind_ip="$1"
+dns_name="$2"
+state=/var/lib/wazuh-appliance
+upstream=/usr/share/wazuh-appliance/upstream
+dropin_root=/etc/containers/systemd
+
+# Validate before using the strings in certificate YAML or Quadlet drop-ins.
+python3 - "$bind_ip" "$dns_name" <<'PY'
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+
+try:
+    address = ipaddress.IPv4Address(sys.argv[1])
+except ValueError as exc:
+    raise SystemExit("A numeric IPv4 address is required") from exc
+if address.is_unspecified or address.is_loopback or address.is_multicast or address.is_link_local:
+    raise SystemExit("Choose the dedicated VM's unicast LAN IPv4 address")
+interfaces = json.loads(subprocess.check_output(["ip", "-j", "-4", "address", "show"]))
+local_addresses = {a["local"] for interface in interfaces for a in interface.get("addr_info", [])}
+if str(address) not in local_addresses:
+    raise SystemExit("Bind address must already be configured on this VM")
+name = sys.argv[2]
+labels = name.split(".")
+if len(name) > 253 or len(labels) < 2 or any(
+    not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+    for label in labels
+):
+    raise SystemExit("Use a valid DNS hostname with at least two labels")
+PY
+
+if [[ $(getenforce) != Enforcing ]]; then
+  echo "SELinux must be enforcing; do not bypass labels." >&2
+  exit 1
+fi
+if (( $(sysctl -n vm.max_map_count) < 262144 )); then
+  echo "Set vm.max_map_count >= 262144 before initializing." >&2
+  exit 1
+fi
+exec 9>/run/lock/wazuh-appliance-init.lock
+flock -n 9 || { echo "Another initialization is in progress" >&2; exit 1; }
+for path in "$state" \
+  "$dropin_root/wazuh-manager.container.d/10-publish.conf" \
+  "$dropin_root/wazuh-dashboard.container.d/10-publish.conf"; do
+  if [[ -e "$path" || -L "$path" ]]; then
+    echo "Existing state or binding; refusing to overwrite: $path" >&2
+    exit 1
+  fi
+done
+
+staging=$(mktemp -d /var/lib/wazuh-appliance.init.XXXXXX)
+trap 'rm -rf -- "$staging"' EXIT
+cd "$staging"
+install -m 0600 /usr/share/wazuh-appliance/wazuh-certs-tool.sh ./wazuh-certs-tool.sh
+cat >config.yml <<CONFIG
+nodes:
+  indexer:
+    - name: wazuh.indexer
+      dns: "wazuh.indexer"
+  manager:
+    - name: wazuh.manager
+      dns: "wazuh.manager"
+  dashboard:
+    - name: wazuh.dashboard
+      dns: "$dns_name"
+      ip: "$bind_ip"
+CONFIG
+
+# Keep root ownership even when init is invoked through sudo. Never rotate
+# existing credentials automatically or generate any during image builds.
+unset SUDO_UID SUDO_GID SUDO_USER
+export WAZUH_CA_DIR="$staging/wazuh-ca"
+bash "$upstream/tools/utils/deployment/certificates-conf.sh" \
+  --cert --copy --priv --agent-san "$dns_name" --agent-san "$bind_ip"
+bash "$upstream/tools/utils/deployment/credentials-conf.sh"
+
+# The copied root CA is shared by the services; its private key remains on
+# the host and is never mounted into a container.
+for component in indexer manager dashboard; do
+  test -s "config/credentials/$component.env"
+  chmod 0600 "config/credentials/$component.env"
+  chown 0:0 "config/credentials/$component.env"
+done
+test -s config/root-ca/certs/root-ca.pem
+test -s wazuh-ca/root-ca.key
+test -s config/wazuh_indexer/certs/wazuh.indexer.pem
+test -s config/wazuh_indexer/certs/wazuh.indexer-key.pem
+test -s config/wazuh_indexer/certs/admin.pem
+test -s config/wazuh_indexer/certs/admin-key.pem
+test -s config/wazuh_manager/certs/wazuh.manager-remoted.pem
+test -s config/wazuh_manager/certs/wazuh.manager-remoted-key.pem
+test -s config/wazuh_manager/certs/wazuh.manager-apid.pem
+test -s config/wazuh_manager/certs/wazuh.manager-apid-key.pem
+test -s config/wazuh_dashboard/certs/wazuh.dashboard.pem
+test -s config/wazuh_dashboard/certs/wazuh.dashboard-key.pem
+openssl verify -CAfile config/root-ca/certs/root-ca.pem \
+  -verify_hostname "$dns_name" config/wazuh_dashboard/certs/wazuh.dashboard.pem
+openssl verify -CAfile config/root-ca/certs/root-ca.pem \
+  -verify_hostname "$dns_name" config/wazuh_manager/certs/wazuh.manager-remoted.pem
+openssl verify -CAfile config/root-ca/certs/root-ca.pem \
+  -verify_ip "$bind_ip" config/wazuh_manager/certs/wazuh.manager-remoted.pem
+rm -f -- wazuh-certs-tool.sh
+
+# Quadlets ship without host ports; create exactly two scoped bindings only
+# after the operator chooses a dedicated address and certificates are ready.
+printf '[Container]\nPublishPort=%s:1517:1517/tcp\n' "$bind_ip" > manager.conf
+printf '[Container]\nPublishPort=%s:443:443/tcp\n' "$bind_ip" > dashboard.conf
+install -D -m 0600 manager.conf "$dropin_root/wazuh-manager.container.d/10-publish.conf"
+install -D -m 0600 dashboard.conf "$dropin_root/wazuh-dashboard.container.d/10-publish.conf"
+rm -f manager.conf dashboard.conf
+printf '%s\n' "$bind_ip" >bind-address
+printf '%s\n' "$dns_name" >dns-name
+touch .initialized
+cd /
+mv -T -- "$staging" "$state"
+trap - EXIT
+restorecon -RF "$state" "$dropin_root"
+systemctl daemon-reload
+echo "Initialization complete. Review the network firewall and generated units first."
+echo "Start explicitly: systemctl enable --now wazuh-appliance.target"

@@ -1,0 +1,44 @@
+# Adapted from Wazuh Docker single-node v5.0.0 (Wazuh Inc., GPLv2).
+[Unit]
+Description=Wazuh indexer
+PartOf=wazuh-appliance.target
+ConditionPathExists=/var/lib/wazuh-appliance/.initialized
+[Container]
+Image=docker.io/wazuh/wazuh-indexer:5.0.0
+Pull=missing
+ContainerName=wazuh-indexer
+HostName=wazuh.indexer
+Network=wazuh.network
+NetworkAlias=wazuh.indexer
+LogDriver=journald
+Environment="OPENSEARCH_JAVA_OPTS=-Xms2g -Xmx2g"
+Environment=bootstrap.memory_lock=true
+Environment=network.host=0.0.0.0
+Environment=node.name=wazuh.indexer
+Environment=cluster.initial_cluster_manager_nodes=wazuh.indexer
+Environment=discovery.seed_hosts=wazuh.indexer
+Environment=node.max_local_storage_nodes=1
+Environment=plugins.security.allow_default_init_securityindex=true
+Environment=NODES_DN=CN=wazuh.indexer,OU=Wazuh,O=Wazuh,L=California,C=US
+Ulimit=memlock=-1:-1
+Ulimit=nofile=65536:65536
+Volume=wazuh-indexer-data:/var/lib/wazuh-indexer
+Volume=/var/lib/wazuh-appliance/config/credentials/indexer.env:/run/secrets/wazuh-credentials:ro,Z
+Volume=/var/lib/wazuh-appliance/config/root-ca/certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem:ro,z
+Volume=/var/lib/wazuh-appliance/config/wazuh_indexer/certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/indexer-key.pem:ro,Z
+Volume=/var/lib/wazuh-appliance/config/wazuh_indexer/certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/indexer.pem:ro,Z
+Volume=/var/lib/wazuh-appliance/config/wazuh_indexer/certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem:ro,Z
+Volume=/var/lib/wazuh-appliance/config/wazuh_indexer/certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem:ro,Z
+HealthCmd=/bin/sh -c "curl -fks https://localhost:9200/_plugins/_security/health | grep -q UP"
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=5
+HealthStartPeriod=120s
+Notify=healthy
+HealthOnFailure=kill
+
+[Service]
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=900
+TimeoutStopSec=150

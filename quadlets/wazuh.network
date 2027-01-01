@@ -1,0 +1,7 @@
+[Unit]
+Description=Wazuh component-only bridge
+
+[Network]
+NetworkName=wazuh-appliance
+Driver=bridge
+IPv6=false

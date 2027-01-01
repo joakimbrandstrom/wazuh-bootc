@@ -1,0 +1,45 @@
+name: Appliance CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/validate.py
+      - run: bash -n scripts/wazuh-appliance-init
+      - run: bash scripts/wazuh-appliance-init --help
+
+  bootc-build:
+    runs-on: ubuntu-24.04
+    needs: static
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+      - name: Build bootc image (not published)
+        run: sudo podman build --tag localhost/wazuh-bootc:ci --file Containerfile .
+      - name: Verify the default OCI identity is unprivileged
+        run: |
+          test "$(sudo podman run --rm --entrypoint /usr/bin/id localhost/wazuh-bootc:ci -u)" = 65534
+          test "$(sudo podman run --rm --entrypoint /usr/bin/id localhost/wazuh-bootc:ci -g)" = 65534
+      - name: Validate Quadlet generator from the built OS
+        run: |
+          sudo podman run --rm --user 0:0 --entrypoint /bin/bash localhost/wazuh-bootc:ci -ec '
+            export QUADLET_UNIT_DIRS=/usr/share/containers/systemd
+            /usr/lib/systemd/system-generators/podman-system-generator --dryrun > /tmp/units
+            grep -q wazuh-indexer.service /tmp/units
+            grep -q wazuh-manager.service /tmp/units
+            grep -q wazuh-dashboard.service /tmp/units
+          '

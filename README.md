@@ -1,1 +1,128 @@
 # wazuh-bootc
+
+Experimental single-node Wazuh 5.0 appliance on CentOS Stream 10 bootc.
+The host operating system and application definitions are rebuilt in CI.
+The Wazuh manager, indexer and dashboard use the official Wazuh OCI images,
+orchestrated with rootful Podman Quadlet and systemd rather than Kubernetes.
+
+**Status:** implementation baseline, not a released or production-tested
+appliance. OCI build, Quadlet generation, first boot and a real agent enrollment
+must pass before use. No vendor support for the Quadlet adaptation is implied.
+
+## Architecture
+
+- Immutable image: CentOS Stream 10, Podman, cloud-init, QEMU guest agent,
+  Quadlet configuration, Wazuh initialization helper and indexer sysctl.
+- Persistent state: root-owned `/var/lib/wazuh-appliance` for generated
+  credentials and certificates plus named Podman volumes for Wazuh data.
+  Host-specific port bindings live in `/etc/containers/systemd` drop-ins.
+- Dedicated Podman bridge with internal DNS aliases. The manager API
+  (55000) and indexer (9200) are not published. Only dashboard 443/TCP
+  and Wazuh 5.x agent 1517/TCP are published at initialization, bound to
+  the chosen VM IPv4 address. Legacy agent and syslog support are deferred.
+- Health-based systemd startup order: indexer, manager, dashboard.
+- No default password, embedded keys, public port forwarding, privileged
+  container, host network, or disabled SELinux. Podman is rootful so that
+  privileged host ports and upstream container permissions can work as tested.
+
+The application containers currently use version tags pinned to 5.0.0 with
+`Pull=missing`. Digest locking, signed releases, and coupling application
+updates to bootc via bound images are planned, not implemented. Do not enable
+unattended app upgrades. The base image and versioned cert-tool download are
+not digest/checksum pinned yet; upstream helper sources are pinned by commit.
+
+## Build and validate
+
+Minimum lab recommendation: 4 vCPU, 8 GiB RAM and an SSD-backed VM disk sized
+for retention (start with 150 GiB). No live infrastructure is created by CI.
+
+~~~bash
+python3 tests/validate.py
+bash -n scripts/wazuh-appliance-init
+sudo podman build -t localhost/wazuh-bootc:dev -f Containerfile .
+~~~
+
+The OCI image defaults to the unprivileged UID/GID 65534 when run directly as
+a container. The OCI `USER` setting does not change the installed bootc OS's
+systemd boot or its service users. For intentional privileged OCI operations
+(e.g. running a bootc installer in a container), explicitly select
+`--user 0:0` in addition to the documented installer options. CI explicitly
+selects root for the system-level Quadlet generator test and independently
+checks the default OCI UID and GID.
+
+CI builds the bootc OCI image locally and checks the actual Quadlet generator.
+It does not publish images, generate a QCOW2, or boot a VM yet. The future
+release pipeline should add a pinned bootc-image-builder, cloud-init validation,
+SBOM, vulnerability scanning, signing and an isolated QEMU boot/enrollment test.
+
+## First boot (development VM only)
+
+Install the built bootc image in an isolated VM using a trusted bootc
+installer. Supply the administrator SSH public key and static network settings
+via the installer/cloud-init, not in this repo or image. Use a single workload
+NIC. Keep the network firewall deny-by-default; allow 1517/TCP only for
+approved agents and 443/TCP only for approved administrators. A local host
+firewall alone does not establish that Podman's forwarded ports are isolated.
+Permit outbound HTTPS and approved DNS/NTP only. Verify these policies from
+real sources before starting any services.
+
+With the VM already configured and SELinux enforcing:
+
+~~~bash
+sudo sysctl vm.max_map_count
+sudo wazuh-appliance-init <VM_IPV4> <WAZUH_DNS_NAME>
+sudo systemctl enable --now wazuh-appliance.target
+sudo systemctl status wazuh-{indexer,manager,dashboard}.service
+sudo podman ps
+sudo podman port wazuh-manager
+sudo podman port wazuh-dashboard
+sudo podman port wazuh-indexer
+~~~
+
+The init helper uses the upstream Wazuh 5.0 certificate and credential
+utilities to generate a unique CA, service certificate pairs, and random
+passwords. It verifies the dashboard and agent hostname and agent IPv4
+certificate SANs. It refuses to overwrite an existing deployment and does not
+start any services itself. If initial setup is interrupted, inspect the
+state and binding files before any attempt to retry; never delete existing
+credentials, CA, or volumes to recover a deployed system.
+
+The deployment must report all three components healthy, and only the
+two approved ports must be published. Import the generated public CA on the
+authorized test client and verify HTTPS with the selected DNS hostname
+without bypassing TLS verification. The dashboard username is `admin`; read
+the generated password locally as root from
+`/var/lib/wazuh-appliance/config/credentials/indexer.env`.
+Do not capture this file in console logs, CI output, Git, or images.
+
+For a real Wazuh 5.x agent acceptance test, create a short-lived single-use
+enrollment token in the manager container using the configured DNS name:
+
+~~~bash
+sudo podman exec wazuh-manager /var/wazuh-manager/bin/wazuh-manager-authd \
+  --create-enrollment-token --address <WAZUH_DNS_NAME> --max-uses 1 --ttl 1h
+~~~
+
+Enroll an isolated test agent using the official Wazuh instructions, then
+confirm it connects and generates observable events. Verify unapproved
+sources and unpublished backend ports are blocked. Reboot the VM and check
+that service health, agent identity and an indexed event persist.
+
+## Backup and updates
+
+Protect and back up the runtime CA, credentials, component configuration
+and named volumes separately from the OS. Use Wazuh-supported indexer
+snapshots for indexed data; verify the backup and restore on an isolated
+VM. A bootc rollback does **not** roll back the database or persistent
+configuration. Validate compatible Wazuh migrations and restore paths before
+changing application versions or enabling appliance upgrades. The initial
+implementation has no automated upgrade or rollback workflow.
+
+## References and licensing
+
+The Quadlet files adapt the upstream [Wazuh Docker single-node stack,
+v5.0.0](https://github.com/wazuh/wazuh-docker/blob/v5.0.0/single-node/docker-compose.yml).
+Wazuh Docker is Copyright (C) Wazuh Inc. and licensed under GPLv2.
+See [LICENSE](LICENSE), [official deployment documentation](https://documentation.wazuh.com/current/deployment-options/docker/wazuh-container.html),
+and [Podman Quadlet documentation](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
+This is an independent community adaptation.

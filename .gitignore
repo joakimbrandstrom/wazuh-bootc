@@ -1,0 +1,9 @@
+/output/
+/.build/
+*.qcow2
+*.raw
+*.zst
+*.pem
+*.key
+*.env
+__pycache__/

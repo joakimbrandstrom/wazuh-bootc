@@ -1,0 +1,8 @@
+[Unit]
+Description=Wazuh central components
+Requires=wazuh-indexer.service wazuh-manager.service wazuh-dashboard.service
+After=wazuh-indexer.service wazuh-manager.service wazuh-dashboard.service
+ConditionPathExists=/var/lib/wazuh-appliance/.initialized
+
+[Install]
+WantedBy=multi-user.target

@@ -9,7 +9,7 @@ components = ["indexer", "manager", "dashboard"]
 expected_volumes = {"indexer": 1, "manager": 6, "dashboard": 2}
 for name in components:
     text = (root / f"quadlets/wazuh-{name}.container").read_text()
-    assert f"Image=docker.io/wazuh/wazuh-{name}:5.0.0" in text
+    assert f"Image=docker.io/wazuh/wazuh-{name}@" in text
     assert "Network=wazuh.network" in text and f"NetworkAlias=wazuh.{name}" in text
     assert f"ConditionPathExists={state}/.initialized" in text
     assert f"Volume={state}/config/credentials/{name}.env:/run/secrets/wazuh-credentials:ro,Z" in text
@@ -32,6 +32,7 @@ assert "systemctl enable wazuh-appliance.target" not in containerfile
 assert "--proto '=https' --proto-redir '=https'" in containerfile
 assert re.findall(r"^USER\s+(.+)$", containerfile, re.M)[-1] == "65534:65534"
 workflow = (root / ".github/workflows/ci.yml").read_text()
+assert "actions/checkout@v" not in workflow
 assert "--user 0:0 --entrypoint /bin/bash" in workflow
 assert "--entrypoint /usr/bin/id" in workflow
 print("Wazuh appliance static contract checks passed")

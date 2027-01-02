@@ -4,7 +4,7 @@ Description=Wazuh indexer
 PartOf=wazuh-appliance.target
 ConditionPathExists=/var/lib/wazuh-appliance/.initialized
 [Container]
-Image=docker.io/wazuh/wazuh-indexer:5.0.0
+Image=docker.io/wazuh/wazuh-indexer@sha256:1be5e14fe24ad87935f8f7fd1b8a801ccb3829dac61ad7d2299ca508fd34d61e
 Pull=missing
 ContainerName=wazuh-indexer
 HostName=wazuh.indexer

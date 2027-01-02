@@ -13,8 +13,10 @@ jobs:
   static:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: python3 tests/validate.py
+      - run: python3 scripts/verify-dependencies.py
+      - run: python3 tests/test_dependency_lock.py
       - run: bash -n scripts/wazuh-appliance-init
       - run: bash scripts/wazuh-appliance-init --help
 
@@ -23,13 +25,13 @@ jobs:
     needs: static
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install Podman
         run: |
           sudo apt-get update
           sudo apt-get install -y podman
       - name: Build bootc image (not published)
-        run: sudo podman build --tag localhost/wazuh-bootc:ci --file Containerfile .
+        run: sudo podman build --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag localhost/wazuh-bootc:ci --file Containerfile .
       - name: Verify the default OCI identity is unprivileged
         run: |
           test "$(sudo podman run --rm --entrypoint /usr/bin/id localhost/wazuh-bootc:ci -u)" = 65534
@@ -42,4 +44,15 @@ jobs:
             grep -q wazuh-indexer.service /tmp/units
             grep -q wazuh-manager.service /tmp/units
             grep -q wazuh-dashboard.service /tmp/units
+          '
+      - name: Verify build metadata in the image
+        run: |
+          sudo podman run --rm --user 0:0 --entrypoint /bin/bash localhost/wazuh-bootc:ci -ec '
+            metadata=/usr/share/wazuh-appliance/build-metadata
+            test -s "$metadata/dependencies.lock.json"
+            test -s "$metadata/rpms.txt"
+            test "$(rpm --eval "%{_arch}")" = "$(cat "$metadata/architecture")"
+            rpm -qa --qf "%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n" > /tmp/rpms
+            LC_ALL=C sort /tmp/rpms > /tmp/rpms-sorted
+            cmp "$metadata/rpms.txt" /tmp/rpms-sorted
           '

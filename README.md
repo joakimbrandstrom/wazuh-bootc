@@ -25,11 +25,33 @@ must pass before use. No vendor support for the Quadlet adaptation is implied.
   container, host network, or disabled SELinux. Podman is rootful so that
   privileged host ports and upstream container permissions can work as tested.
 
-The application containers currently use version tags pinned to 5.0.0 with
-`Pull=missing`. Digest locking, signed releases, and coupling application
-updates to bootc via bound images are planned, not implemented. Do not enable
-unattended app upgrades. The base image and versioned cert-tool download are
-not digest/checksum pinned yet; upstream helper sources are pinned by commit.
+The bootc base and application containers use immutable OCI digests recorded in
+`dependencies.lock.json`. The Wazuh certificate utility is checked against a
+locally recorded SHA-256 at build time. That checksum was obtained from the
+download itself, not independently authenticated against an upstream signature
+or checksum; it detects subsequent changes but does not establish authenticity.
+GitHub Actions and upstream helper sources are pinned by full commit revisions.
+Signed releases, SBOMs and controlled application updates remain planned.
+CentOS Stream RPM repositories are rolling, so builds are not byte-reproducible.
+Do not enable unattended app upgrades.
+
+For dependency updates, review the upstream release and independently verify
+its published digests or signatures, update the lock and corresponding image,
+helper and checksum references together, then run the checks below and submit
+the changes for review. The offline checks do not prove that the locked
+application digests correspond to the declared version; compare each digest
+with trusted release evidence when updating. Run
+`python3 scripts/verify-dependencies.py --check-registry` to compare the
+Wazuh version tags with Docker Hub over HTTPS. This check is not a signature
+verification; mutable tags can move or disappear, so it is an update-time
+check rather than a prerequisite for rebuilding a previously locked image.
+In particular, do not treat a
+checksum calculated from the downloaded certificate utility as independent
+proof of authenticity. CI's Podman package and runner are not pinned. The
+image contains the dependency lock, RPM inventory and architecture under
+`/usr/share/wazuh-appliance/build-metadata`; CI also labels the image with
+its source revision. These records are not a signed build provenance
+attestation. Review and attest them before release.
 
 ## Build and validate
 
@@ -38,6 +60,8 @@ for retention (start with 150 GiB). No live infrastructure is created by CI.
 
 ~~~bash
 python3 tests/validate.py
+python3 scripts/verify-dependencies.py
+python3 tests/test_dependency_lock.py
 bash -n scripts/wazuh-appliance-init
 sudo podman build -t localhost/wazuh-bootc:dev -f Containerfile .
 ~~~

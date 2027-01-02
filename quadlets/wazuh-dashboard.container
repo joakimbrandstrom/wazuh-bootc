@@ -6,7 +6,7 @@ ConditionPathExists=/var/lib/wazuh-appliance/.initialized
 Requires=wazuh-indexer.service wazuh-manager.service
 After=wazuh-indexer.service wazuh-manager.service
 [Container]
-Image=docker.io/wazuh/wazuh-dashboard:5.0.0
+Image=docker.io/wazuh/wazuh-dashboard@sha256:8cada682eeda00c522f2926ee7e4a944db0a8e145c72d4021f251da09fea2db1
 Pull=missing
 ContainerName=wazuh-dashboard
 HostName=wazuh.dashboard

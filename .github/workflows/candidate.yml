@@ -22,7 +22,7 @@ jobs:
         run: |
           python3 scripts/verify-dependencies.py
           python3 tests/test_dependency_lock.py
-          for script in scripts/build-candidate.sh tests/candidate-vm-smoke.sh tests/candidate-guest-smoke.sh; do
+          for script in scripts/build-candidate.sh tests/candidate-vm-smoke.sh tests/candidate-guest-smoke.sh tests/candidate-guest-initialization.sh; do
             bash -n "$script"
           done
       - name: Install build and disposable VM tools
@@ -30,8 +30,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends podman skopeo qemu-system-x86 qemu-utils ovmf cloud-image-utils zstd jq
           df -h
-      - name: Verify cloud-init status handling
-        run: python3 tests/test_cloud_init_status.py
+      - name: Verify cloud-init and initialization report gates
+        run: |
+          python3 tests/test_cloud_init_status.py
+          python3 tests/test_candidate_init_report.py
       - name: Build and verify test-only candidate
         run: bash scripts/build-candidate.sh "$GITHUB_SHA"
       - name: Retain verified TEST-ONLY artifacts

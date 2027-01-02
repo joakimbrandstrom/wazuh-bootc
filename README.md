@@ -107,7 +107,19 @@ distinct machine IDs and SSH host keys, retains only hashed/check results
 Cloud-init must complete without critical or recoverable errors using the
 NoCloud datasource. The smoke test logs structured status information before
 rejecting a degraded boot, and the status checks have offline regression tests.
-A passing candidate pipeline is not proof of working Wazuh services or a release. The candidate update target is an
+The candidate check also exercises the installed first-boot initializer on
+both disposable VM overlays. It validates the deployment CA, dashboard and
+agent certificate names, matching leaf key pairs, protected credentials, exact
+address-bound publication drop-ins, and idempotent initialization. One
+initialized overlay reboots and must preserve its state and SSH identity.
+Neither guest enables the Wazuh target or opens a Wazuh listener. The pristine
+QCOW2 remains unchanged; no credentials, key hashes or CA fingerprints are
+included in the artifact. The validation report explicitly records that Wazuh
+services have not been tested.
+
+A passing candidate pipeline is not proof of working Wazuh services or a
+release. Actual service startup, authenticated agent ingestion and event
+persistence remain required under #6. The candidate update target is an
 unpublished per-commit name and automatic bootc updates are masked.
 
 Only after the checks pass, the run retains the `TEST-ONLY-UNRELEASED`
@@ -206,8 +218,10 @@ reports `initialized`, host networking has been reviewed and the acceptance
 tests have passed.
 
 The offline failure-injection suite uses temporary directories and simulated
-upstream commands; actual certificate generation, ownership, SELinux,
-cloud-init and reboot recovery still require the isolated VM tests (#6).
+upstream commands. The candidate VM checks additionally exercise real
+certificate generation, ownership, SELinux, cloud-init and reboot persistence
+of initialized state. Application-container SELinux behavior, service startup
+and real agent ingestion still require further isolated VM tests (#6, #7).
 
 The deployment must report all three components healthy, and only the
 two approved ports must be published. Import the generated public CA on the

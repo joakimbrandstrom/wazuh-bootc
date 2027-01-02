@@ -103,8 +103,10 @@ and unpublished target, SELinux, SSH, guest agent, sysctl and absent Wazuh
 listeners. The original QCOW2 is not booted or modified. The test verifies
 distinct machine IDs and SSH host keys, retains only hashed/check results
 (without identity hashes in the final report), and fails if a VM cannot boot.
-This first pipeline is pending actual CI execution; it is not proof of
-working Wazuh services or a release. The candidate update target is an
+Cloud-init must complete without critical or recoverable errors using the
+NoCloud datasource. The smoke test logs structured status information before
+rejecting a degraded boot, and the status checks have offline regression tests.
+A passing candidate pipeline is not proof of working Wazuh services or a release. The candidate update target is an
 unpublished per-commit name and automatic bootc updates are masked.
 
 Only after the checks pass, the run retains the `TEST-ONLY-UNRELEASED`

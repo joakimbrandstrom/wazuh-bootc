@@ -79,8 +79,11 @@ CLOUD
   fi
   # The test user/key are ephemeral, the only host forward is loopback SSH,
   # and the pristine QCOW2 is never modified. The guest has no external route.
-  timeout 240s ssh "${opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" "$digest" "$name" \
-    < tests/candidate-guest-smoke.sh > "$guest/validation.json"
+  if ! timeout 240s ssh "${opts[@]}" ci@127.0.0.1 sudo bash -s -- "$target" "$digest" "$name" \
+    < tests/candidate-guest-smoke.sh > "$guest/validation.json"; then
+    echo "Disposable guest validation failed: $name" >&2
+    return 1
+  fi
   jq -e '.machine_id_hash and .ssh_host_key_hash and .uefi and .booted_digest' "$guest/validation.json" >/dev/null
   python3 - "$guest/qga.sock" <<'PY'
 import json

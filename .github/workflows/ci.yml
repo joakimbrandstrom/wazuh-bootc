@@ -16,7 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 tests/validate.py
       - run: bash -n scripts/wazuh-appliance-init
-      - run: bash scripts/wazuh-appliance-init --help
+      - run: python3 scripts/wazuh-appliance-init.py --help
+      - run: python3 tests/test_initialization.py
 
   bootc-build:
     runs-on: ubuntu-24.04
@@ -34,6 +35,8 @@ jobs:
         run: |
           test "$(sudo podman run --rm --entrypoint /usr/bin/id localhost/wazuh-bootc:ci -u)" = 65534
           test "$(sudo podman run --rm --entrypoint /usr/bin/id localhost/wazuh-bootc:ci -g)" = 65534
+      - name: Verify the installed initialization CLI
+        run: sudo podman run --rm --entrypoint /usr/sbin/wazuh-appliance-init localhost/wazuh-bootc:ci --help
       - name: Validate Quadlet generator from the built OS
         run: |
           sudo podman run --rm --user 0:0 --entrypoint /bin/bash localhost/wazuh-bootc:ci -ec '

@@ -39,6 +39,7 @@ for retention (start with 150 GiB). No live infrastructure is created by CI.
 ~~~bash
 python3 tests/validate.py
 bash -n scripts/wazuh-appliance-init
+python3 tests/test_initialization.py
 sudo podman build -t localhost/wazuh-bootc:dev -f Containerfile .
 ~~~
 
@@ -70,7 +71,9 @@ With the VM already configured and SELinux enforcing:
 
 ~~~bash
 sudo sysctl vm.max_map_count
-sudo wazuh-appliance-init <VM_IPV4> <WAZUH_DNS_NAME>
+sudo wazuh-appliance-init preflight <VM_IPV4> <WAZUH_DNS_NAME>
+sudo wazuh-appliance-init initialize <VM_IPV4> <WAZUH_DNS_NAME>
+sudo wazuh-appliance-init status
 sudo systemctl enable --now wazuh-appliance.target
 sudo systemctl status wazuh-{indexer,manager,dashboard}.service
 sudo podman ps
@@ -82,10 +85,50 @@ sudo podman port wazuh-indexer
 The init helper uses the upstream Wazuh 5.0 certificate and credential
 utilities to generate a unique CA, service certificate pairs, and random
 passwords. It verifies the dashboard and agent hostname and agent IPv4
-certificate SANs. It refuses to overwrite an existing deployment and does not
-start any services itself. If initial setup is interrupted, inspect the
-state and binding files before any attempt to retry; never delete existing
-credentials, CA, or volumes to recover a deployed system.
+certificate SANs. It never
+starts or enables services itself.
+
+### Initialization contract and recovery
+
+The noninteractive CLI accepts a configured LAN IPv4 address and DNS hostname
+(no secrets or shell fragments). Use `preflight`, then `initialize`; the
+old two-argument form remains supported. The same calls may be made from
+cloud-init after networking is ready, with the security firewall reviewed
+before service activation. Do not put credentials in the cloud-init seed.
+
+The root-only state directory contains `identity.json` (schema 1, normalized
+`bind_address` and `dns_name`). Generated certificates and credentials are
+staged in a private directory on the same filesystem and validated before the
+state directory is committed. A lock serializes initialization and resume.
+The manager and dashboard publication drop-ins are created only after the
+identity is committed. SELinux relabel and systemd daemon reload must succeed
+before the final `.initialized` marker is created. That marker gates the
+Quadlet services; it is **not** an application health check.
+
+| State from `sudo wazuh-appliance-init status` | Action |
+| --- | --- |
+| `uninitialized` | Run preflight and initialize. No published bindings should exist. |
+| `pending` | Run `sudo wazuh-appliance-init resume` after fixing the reported problem. Resume uses the saved identity, not newly generated credentials. |
+| `initialized` | No changes needed; repeating initialization with the same identity is a no-op. |
+| `legacy-initialized` | Existing pre-schema deployment: leave it unchanged. Migration requires a separate reviewed procedure. |
+| Error/inconsistent state | Stop and review state and bindings without displaying credentials. No automatic overwrite, reset, or regeneration. |
+
+If a helper fails before commit, the private staging tree is discarded; no
+bindings or marker have been published. An abrupt termination before commit
+may leave a root-only `/var/lib/wazuh-appliance.init.*` scratch directory:
+it is not live state and is never imported automatically. Review any orphan
+as sensitive material; remove it only once confirmed unused. After commit,
+resume recreates only missing managed bindings and refuses changed bindings,
+missing identity files, symlinks or incompatible requested identity. Never
+delete live CA, credentials, or volumes to recover a deployment. Resume does
+not repair a completed deployment with missing or changed files. Back up
+before performing any manual repair. Do not enable the target unless status
+reports `initialized`, host networking has been reviewed and the acceptance
+tests have passed.
+
+The offline failure-injection suite uses temporary directories and simulated
+upstream commands; actual certificate generation, ownership, SELinux,
+cloud-init and reboot recovery still require the isolated VM tests (#6).
 
 The deployment must report all three components healthy, and only the
 two approved ports must be published. Import the generated public CA on the

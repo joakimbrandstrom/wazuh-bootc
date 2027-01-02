@@ -22,10 +22,11 @@ for name in components:
 
 assert "Requires=wazuh-indexer.service" in (root / "quadlets/wazuh-manager.container").read_text()
 assert "Requires=wazuh-indexer.service wazuh-manager.service" in (root / "quadlets/wazuh-dashboard.container").read_text()
-script = (root / "scripts/wazuh-appliance-init").read_text()
-assert set(re.findall(r"PublishPort=%s:(\d+):(\d+)/tcp", script)) == {("1517", "1517"), ("443", "443")}
+script = (root / "scripts/wazuh-appliance-init.py").read_text()
+assert 'PORTS = {"manager": 1517, "dashboard": 443}' in script
 assert "getenforce" in script and "refusing to overwrite" in script
 assert "credentials-conf.sh" in script and "--force" not in script
+assert "systemctl enable" not in script
 assert "vm.max_map_count = 262144" in (root / "sysctl/99-wazuh.conf").read_text()
 containerfile = (root / "Containerfile").read_text()
 assert "systemctl enable wazuh-appliance.target" not in containerfile

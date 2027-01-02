@@ -21,7 +21,7 @@ class DependencyLockTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         for path in ("dependencies.lock.json", "Containerfile", "scripts/verify-dependencies.py",
-                     ".github/workflows/ci.yml"):
+                     ".github/workflows/ci.yml", ".github/workflows/candidate.yml"):
             target = self.root / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, target)
@@ -71,6 +71,23 @@ class DependencyLockTest(unittest.TestCase):
         self.assertNotEqual(self.verify().returncode, 0)
         shutil.copyfile(ROOT / "Containerfile", self.root / "Containerfile")
         self.replace(".github/workflows/ci.yml", lock["github_actions"]["actions/checkout"], "v4")
+        self.assertNotEqual(self.verify().returncode, 0)
+
+    def test_disk_builder_pin_and_artifact_action_are_required(self):
+        path = self.root / "dependencies.lock.json"
+        original = json.loads(path.read_text())
+        for entry in ("image", "digest"):
+            changed = json.loads(json.dumps(original))
+            changed["image_builder"][entry] = "latest"
+            path.write_text(json.dumps(changed))
+            self.assertNotEqual(self.verify().returncode, 0)
+        changed = json.loads(json.dumps(original))
+        del changed["image_builder"]
+        path.write_text(json.dumps(changed))
+        self.assertNotEqual(self.verify().returncode, 0)
+        path.write_text(json.dumps(original))
+        self.replace(".github/workflows/candidate.yml",
+                     original["github_actions"]["actions/upload-artifact"], "v4")
         self.assertNotEqual(self.verify().returncode, 0)
 
     def test_registry_check_rejects_mixed_version_and_missing_digest(self):

@@ -9,7 +9,7 @@ LABEL org.opencontainers.image.title="wazuh-bootc" \
 # Carry only pinned upstream utilities; they run against mutable per-VM state
 # during initialization, never during the image build.
 RUN dnf install -y podman cloud-init qemu-guest-agent openssl git-core python3 \
-    iproute util-linux policycoreutils \
+    iproute util-linux policycoreutils openssh-server sudo cloud-utils-growpart jq \
     && (command -v curl >/dev/null || dnf install -y curl-minimal) \
     && dnf clean all \
     && git clone --depth 1 --branch v5.0.0 https://github.com/wazuh/wazuh-docker.git /tmp/wazuh-docker \
@@ -29,6 +29,10 @@ RUN dnf install -y podman cloud-init qemu-guest-agent openssl git-core python3 \
       --output /usr/share/wazuh-appliance/wazuh-certs-tool.sh \
     && test "$(sha256sum /usr/share/wazuh-appliance/wazuh-certs-tool.sh | cut -d' ' -f1)" = "087ad70b9a5e5801c9958e525f1a6b2b44b1f4d8b24ef291c4dc37426612de8a"
 
+COPY config/90-wazuh-install.toml /usr/lib/bootc/install/90-wazuh-install.toml
+COPY config/99-wazuh-appliance.cfg /etc/cloud/cloud.cfg.d/99-wazuh-appliance.cfg
+COPY config/00-wazuh-appliance.conf /etc/ssh/sshd_config.d/00-wazuh-appliance.conf
+
 COPY quadlets/ /usr/share/containers/systemd/
 COPY systemd/wazuh-appliance.target /usr/lib/systemd/system/
 COPY sysctl/99-wazuh.conf /usr/lib/sysctl.d/
@@ -42,7 +46,12 @@ RUN chmod 0755 /usr/sbin/wazuh-appliance-init \
     && LC_ALL=C sort /tmp/wazuh-rpms > /usr/share/wazuh-appliance/build-metadata/rpms.txt \
     && rm -f /tmp/wazuh-rpms \
     && rpm --eval '%{_arch}' > /usr/share/wazuh-appliance/build-metadata/architecture \
-    && systemctl enable qemu-guest-agent.service \
+    && rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub \
+    && test ! -s /etc/machine-id \
+    && install -d /usr/lib/systemd/system/default.target.wants \
+    && ln -sfn /usr/lib/systemd/system/cloud-init.target /usr/lib/systemd/system/default.target.wants/cloud-init.target \
+    && systemctl enable sshd.service qemu-guest-agent.service \
+    && systemctl mask bootc-fetch-apply-updates.timer \
     && bootc container lint
 
 # OCI processes default to an unprivileged user. The installed bootc OS

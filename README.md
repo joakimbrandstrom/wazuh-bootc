@@ -75,9 +75,62 @@ selects root for the system-level Quadlet generator test and independently
 checks the default OCI UID and GID.
 
 CI builds the bootc OCI image locally and checks the actual Quadlet generator.
-It does not publish images, generate a QCOW2, or boot a VM yet. The future
-release pipeline should add a pinned bootc-image-builder, cloud-init validation,
-SBOM, vulnerability scanning, signing and an isolated QEMU boot/enrollment test.
+A separate **Test-only bootc disk candidate** workflow proposes an x86_64
+OCI archive and compressed QCOW2 for isolated testing. No stable image or
+registry update target is published. SBOMs, vulnerability scanning, signatures,
+deployment acceptance and actual Wazuh agent ingestion are still required.
+
+### Test-only QCOW2 candidate
+
+Run on a disposable x86_64 Linux builder with rootful Podman, Skopeo, QEMU,
+OVMF, cloud-image-utils, zstd and jq:
+
+~~~bash
+bash scripts/build-candidate.sh "$(git rev-parse HEAD)"
+~~~
+
+The workflow canonicalizes the OCI archive, imports it without changing the
+manifest digest and feeds that exact image to the unified upstream Image
+Builder CLI (pinned in `dependencies.lock.json`, with the upstream CentOS
+Stream 10 documentation as evidence). This privileged disk-build job is
+restricted to same-repository PRs or manual dispatch on GitHub-hosted runners;
+checkout does not persist credentials and the workflow has no publishing
+permissions. The builder is isolated from live infrastructure.
+
+Two prepared UEFI VM overlays receive disposable NoCloud SSH public keys,
+boot with external networking restricted, and check the exact bootc digest
+and unpublished target, SELinux, SSH, guest agent, sysctl and absent Wazuh
+listeners. The original QCOW2 is not booted or modified. The test verifies
+distinct machine IDs and SSH host keys, retains only hashed/check results
+(without identity hashes in the final report), and fails if a VM cannot boot.
+This first pipeline is pending actual CI execution; it is not proof of
+working Wazuh services or a release. The candidate update target is an
+unpublished per-commit name and automatic bootc updates are masked.
+
+Only after the checks pass, the run retains the `TEST-ONLY-UNRELEASED`
+artifact for seven days. It contains the OCI archive, compressed disk,
+dependency lock, disk/VM metadata, source commit, OCI manifest digest and
+SHA256SUMS. No SSH keys, seeds, or guest logs are included. Verify the
+downloaded files before inspection, then decompress the disk:
+
+~~~bash
+sha256sum -c SHA256SUMS
+zstd -d wazuh-bootc-x86_64.qcow2.zst
+printf '%s  %s\n' "$(jq -r .uncompressed_disk_sha256 manifest.json)" wazuh-bootc-x86_64.qcow2 | sha256sum -c -
+~~~
+
+For an isolated Proxmox test VM, select x86_64, OVMF (UEFI), VirtIO disk/NIC,
+cloud-init NoCloud and QEMU guest agent, add your own SSH public key and
+use a restricted test network. Initialize and enable Wazuh only as part of
+isolated acceptance testing; do not use this candidate for real monitoring. The exact disk layout is
+recorded in the artifact. Automatic partition/filesystem expansion is
+intentionally disabled until the bootc backing filesystem growth procedure
+is validated; increasing the virtual disk size alone is not a storage
+acceptance test. Proxmox import, storage expansion and real Wazuh enrollment
+remain open under #4, #6 and #10.
+
+Builder reference: [upstream CentOS Stream 10 image descriptions](https://osbuild.org/docs/user-guide/image-descriptions/centos-10/)
+and [bootc image-builder usage](https://osbuild.org/docs/developer-guide/projects/image-builder/usage/).
 
 ## First boot (development VM only)
 

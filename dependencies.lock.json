@@ -29,6 +29,13 @@
     "sha256": "087ad70b9a5e5801c9958e525f1a6b2b44b1f4d8b24ef291c4dc37426612de8a"
   },
   "github_actions": {
-    "actions/checkout": "11bd71901bbe5b1630ceea73d27597364c9af683"
+    "actions/checkout": "11bd71901bbe5b1630ceea73d27597364c9af683",
+    "actions/upload-artifact": "ea165f8d65b6e75b540449e92b4886f43607fa02"
+  },
+  "image_builder": {
+    "image": "ghcr.io/osbuild/image-builder-cli",
+    "digest": "sha256:a33353e003fe04085a96ef6dd2acc435e5105e862d1a9146ed1ad3ddc22bd39d",
+    "evidence": "https://osbuild.org/docs/user-guide/image-descriptions/centos-10/",
+    "evidence_date": "2026-12-31"
   }
 }

@@ -1,0 +1,3 @@
+# The persistent backing filesystem for the bootc deployment.
+[install.filesystem.root]
+type = "xfs"

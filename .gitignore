@@ -7,3 +7,5 @@
 *.key
 *.env
 __pycache__/
+
+/test-artifact/

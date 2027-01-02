@@ -58,6 +58,13 @@ def verify():
     require(cert["url"] in containerfile and f'= "{cert["sha256"]}"' in containerfile,
             "certificate tool does not match lock")
 
+    builder = lock["image_builder"]
+    require(builder["image"] == "ghcr.io/osbuild/image-builder-cli",
+            "unexpected disk builder image")
+    require(re.fullmatch(digest_pattern, builder["digest"]), "invalid disk builder digest")
+    require(builder["evidence"].startswith("https://osbuild.org/"),
+            "missing upstream disk builder evidence")
+
     actions = lock["github_actions"]
     require(actions and all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in actions.values()),
             "invalid action lock")

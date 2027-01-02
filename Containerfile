@@ -31,6 +31,7 @@ RUN dnf install -y podman cloud-init qemu-guest-agent openssl git-core python3 \
 
 COPY quadlets/ /usr/share/containers/systemd/
 COPY systemd/wazuh-appliance.target /usr/lib/systemd/system/
+COPY scripts/wazuh-appliance-init.py /usr/libexec/wazuh-appliance-init.py
 COPY sysctl/99-wazuh.conf /usr/lib/sysctl.d/
 COPY scripts/wazuh-appliance-init /usr/sbin/wazuh-appliance-init
 COPY dependencies.lock.json /usr/share/wazuh-appliance/build-metadata/dependencies.lock.json
